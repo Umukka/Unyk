@@ -1,0 +1,72 @@
+[package]
+name = "unyk"
+description = "Utilities, numeric types, and time representations for no_std Rust"
+readme = "README.md"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["no-std", "numeric", "math", "collections", "time"]
+categories = ["no-std", "mathematics", "data-structures", "date-and-time"]
+
+[features]
+default = []
+
+alloc = ["serde?/alloc"]
+std = ["alloc", "serde?/std"]
+
+serde = ["dep:serde"]
+
+collections = ["rolling-buffer", "fixed-vec", "slab-array", "slab-pool"]
+rolling-buffer = []
+fixed-vec = []
+slab-array = ["alloc"]
+slab-pool = ["alloc"]
+
+hash = ["fnv1a64"]
+fnv1a64 = []
+
+ml = ["output-buffer"]
+time = []
+math = ["vectors", "matrices", "quaternions", "rationals"]
+vectors = []
+matrices = ["vectors"]
+quaternions = ["matrices"]
+rationals = []
+derive = ["dep:unyk-derive", "ml"]
+
+half = ["dep:half"]
+
+mem = ["output-buffer"]
+output-buffer = []
+
+[dependencies]
+unyk-derive = { path = "../unyk-derive", version = "0.1.0", optional = true }
+serde = { version = "1", optional = true, default-features = false, features = ["derive"] }
+half = { version = "2", default-features = false, optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+criterion = { version = "0.5.1", default-features = false }
+libm = "0.2.16"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[[bench]]
+name = "approximations"
+harness = false
+required-features = ["std"]
+
+[[example]]
+name = "embedded_codegen"
+crate-type = ["lib"]
+
+[[example]]
+name = "approx_accuracy"
+required-features = ["std"]
+
+[[example]]
+name = "approx_codegen"
+required-features = ["std"]
