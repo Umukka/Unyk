@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.1
+
+### `unyk`
+
+- Add the `bitset` collection feature with fixed-capacity bitsets and `BitSetU8`.
+- Add `marker::PhantomInvariant` for invariant, non-owning type markers.
+- Add `PrimitiveCast` for infallible primitive numeric casts, including optional
+  `f16` and `bf16` conversions when the `half` feature is enabled.
+- Add `inner_into` methods to `Duration` and `Instant` for seconds, integer
+  subseconds, and compound time representations.
+- Add standard `From` conversions for time wrappers, including widening
+  conversions between supported floating-point seconds representations.
+- Add `OutputBuffer::assume_init` and `assume_init_prefix` for exposing
+  initialized output storage as mutable slices.
+- Enable the linalg module when the `matrices` or `quaternions` feature is
+  selected, even if `vectors` is not enabled directly.
+- Remove duplicate module summaries where the crate root and module both
+  provided documentation.
+
+### `unyk-derive`
+
+- No crate-specific changes in this release.
+
 ## 0.1.0
 
 - Prepare the `unyk` and `unyk-derive` crates for an initial public release.

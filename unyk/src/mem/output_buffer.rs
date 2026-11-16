@@ -67,6 +67,33 @@ impl<'a, T> OutputBuffer<'a, T> {
     pub fn reborrow(&mut self) -> OutputBuffer<'_, T> {
         OutputBuffer(self.0)
     }
+    /// Converts the entire buffer to an initialized mutable slice and consumes the buffer.
+    ///
+    /// # Safety
+    /// Every slot in the buffer must contain a valid initialized `T` value.
+    #[inline]
+    pub unsafe fn assume_init(self) -> &'a mut [T] {
+        let len = self.len();
+        // SAFETY: the caller guarantees that every slot is initialized.
+        unsafe { self.assume_init_prefix(len) }
+    }
+    /// Converts the initialized prefix to a mutable slice and consumes the buffer.
+    ///
+    /// Panics if `initialized_len` exceeds the buffer length.
+    ///
+    /// # Safety
+    /// Every slot in `0..initialized_len` must contain a valid initialized `T` value.
+    #[inline]
+    pub unsafe fn assume_init_prefix(self, initialized_len: usize) -> &'a mut [T] {
+        assert!(
+            initialized_len <= self.len(),
+            "initialized prefix exceeds buffer"
+        );
+        let ptr = self.0.as_mut_ptr().cast::<T>();
+        // SAFETY: the caller guarantees initialization, and the exclusive borrow
+        // held by self guarantees this mutable slice is unique for the prefix.
+        unsafe { core::slice::from_raw_parts_mut(ptr, initialized_len) }
+    }
     /// Divides storage into disjoint output buffers, panicking for an invalid index.
     #[inline]
     pub fn split_at_mut(self, mid: usize) -> (Self, Self) {

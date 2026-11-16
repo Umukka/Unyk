@@ -5,6 +5,22 @@ use crate::{mem::OutputBuffer, num::float::Float};
 /// Encodes a value into a fixed number of floating-point features.
 /// Implementations initialize the first `FEATURE_SIZE` elements and panic if
 /// the output is shorter. Remaining elements are untouched.
+///
+/// Keep an `OutputBuffer` and pass a reborrow when you want to access the encoded
+/// values afterward:
+///
+/// ```
+/// use core::mem::MaybeUninit;
+/// use unyk::{mem::OutputBuffer, ml::FeatureEncoding};
+///
+/// let value = [3u32, 5];
+/// let mut storage = [const { MaybeUninit::<f64>::uninit() }; 2];
+/// let mut output = OutputBuffer::new(&mut storage);
+/// value.write_feature_encoding(output.reborrow());
+/// // SAFETY: a successful encoding initializes exactly these two slots.
+/// let features = unsafe { output.assume_init_prefix(value.len()) };
+/// assert_eq!(features, &[3.0, 5.0]);
+/// ```
 pub trait FeatureEncoding {
     /// Number of scalar slots initialized by a successful encoding.
     const FEATURE_SIZE: usize;

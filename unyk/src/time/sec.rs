@@ -51,6 +51,35 @@ impl<T: Float> From<T> for Seconds<T> {
     }
 }
 
+macro_rules! impl_seconds_widening {
+    ($source:ty => $target:ty, $convert:expr) => {
+        impl From<$source> for Seconds<$target> {
+            #[inline]
+            fn from(value: $source) -> Self {
+                Self::new(($convert)(value))
+            }
+        }
+
+        impl From<Seconds<$source>> for Seconds<$target> {
+            #[inline]
+            fn from(value: Seconds<$source>) -> Self {
+                value.into_inner().into()
+            }
+        }
+    };
+}
+
+impl_seconds_widening!(f32 => f64, f64::from);
+
+#[cfg(feature = "half")]
+impl_seconds_widening!(half::f16 => f32, f32::from);
+#[cfg(feature = "half")]
+impl_seconds_widening!(half::bf16 => f32, f32::from);
+#[cfg(feature = "half")]
+impl_seconds_widening!(half::f16 => f64, |value| f64::from(f32::from(value)));
+#[cfg(feature = "half")]
+impl_seconds_widening!(half::bf16 => f64, |value| f64::from(f32::from(value)));
+
 impl<T: Float> PartialEq for Seconds<T> {
     #[inline]
     fn eq(&self, other: &Self) -> bool {

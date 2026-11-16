@@ -1,5 +1,9 @@
-//! Fixed-capacity and slab-backed collections selected by individual features.
+//! Fixed-capacity bitsets, vectors, rolling buffers, and slab-backed collections.
 
+#[cfg(feature = "bitset")]
+mod bitset;
+#[cfg(feature = "bitset")]
+pub use bitset::{BitSet, BitSetU8};
 #[cfg(feature = "fixed-vec")]
 mod fixed_vec;
 #[cfg(feature = "rolling-buffer")]

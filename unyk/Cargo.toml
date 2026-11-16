@@ -18,7 +18,8 @@ std = ["alloc", "serde?/std"]
 
 serde = ["dep:serde"]
 
-collections = ["rolling-buffer", "fixed-vec", "slab-array", "slab-pool"]
+collections = ["bitset", "rolling-buffer", "fixed-vec", "slab-array", "slab-pool"]
+bitset = []
 rolling-buffer = []
 fixed-vec = []
 slab-array = ["alloc"]

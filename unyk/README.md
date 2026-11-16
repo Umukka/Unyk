@@ -27,7 +27,7 @@ assert_eq!(&*lengths, &[5.0]);
 | `linalg` | Fixed-size vectors, matrices, and quaternions |
 | `approx` | Selectable scalar approximation backends |
 | `time` | Floating seconds, integer ticks, durations, and instants |
-| `collections` | Fixed vectors, rolling buffers, slab arrays, and slab pools |
+| `collections` | Bitsets, fixed vectors, rolling buffers, slab arrays, and slab pools |
 | `hash` | FNV-1a hashing |
 | `ptr` | Borrowed base-pointer utilities |
 | `mem` | Uninitialized output buffers |
@@ -52,8 +52,10 @@ backends are available with no default features.
 
 - `std` enables standard-library support and implies `alloc`.
 - `alloc` enables allocation-backed functionality.
-- `collections` enables `fixed-vec`, `rolling-buffer`, `slab-array`, and
-  `slab-pool`; the slab features also enable `alloc`.
+- `collections` enables `bitset`, `fixed-vec`, `rolling-buffer`, `slab-array`,
+  and `slab-pool`; the slab features also enable `alloc`.
+- `bitset` enables fixed-capacity bitsets. `BitSetU8` represents a subset of all
+  256 `u8` values in 32 bytes.
 - `hash` enables `fnv1a64`.
 - `math` enables `vectors`, `matrices`, `quaternions`, and `rationals`.
 - `time` enables time representations.
