@@ -7,7 +7,7 @@ The minimum supported Rust version is 1.95.
 
 ```toml
 [dependencies]
-unyk = { version = "0.1", default-features = false, features = ["math", "collections"] }
+unyk = { version = "0.2", default-features = false, features = ["math", "collections"] }
 ```
 
 ```rust
@@ -43,6 +43,11 @@ fn square_root<T: Float + Sqrt<Output = T>>(value: T) -> T {
     value.sqrt()
 }
 ```
+
+Identity predicates borrow their receiver: `AdditiveIdentity::is_zero(&self)`
+and `MultiplicativeIdentity::is_one(&self)` can inspect non-`Copy` values without
+consuming them. When migrating from 0.1, update trait implementations to use
+`&self` and pass references in fully qualified calls.
 
 ## Feature flags
 

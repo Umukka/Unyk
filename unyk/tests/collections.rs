@@ -158,6 +158,22 @@ mod slabs {
     use super::*;
     use unyk::collections::SlabArray;
     #[test]
+    fn with_first_stores_non_clone_value_in_singleton_first_slab() {
+        let count = Rc::new(Cell::new(0));
+        let values = SlabArray::with_first(Tracked(count.clone()));
+        assert_eq!(values.len(), 1);
+        assert_eq!(values.slab_count(), 1);
+        assert!(std::ptr::eq(
+            values.get(1).unwrap(),
+            values.get_slab(0).unwrap().first().unwrap()
+        ));
+        assert!(values.get(2).is_none());
+        assert_eq!(count.get(), 0);
+        drop(values);
+        assert_eq!(count.get(), 1);
+    }
+
+    #[test]
     fn growth_preserves_values_addresses_and_one_based_indexing() {
         let mut values = SlabArray::new();
         values.grow_with(|index| index);

@@ -172,7 +172,7 @@ impl<T: ZeroableInt, U: SubsecUnit> From<T> for Subsecs<T, U> {
 impl<T: ZeroableInt, U: SubsecUnit> AdditiveIdentity for Subsecs<T, U> {
     const ZERO: Self = Self::new(T::ZERO);
     #[inline]
-    fn is_zero(self) -> bool {
+    fn is_zero(&self) -> bool {
         self.value == T::ZERO
     }
 }

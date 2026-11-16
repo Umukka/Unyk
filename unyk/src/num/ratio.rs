@@ -1258,7 +1258,7 @@ where
 impl<T: ZeroableInt> AdditiveIdentity for Rational<T> {
     const ZERO: Self = Self::from_int(T::ZERO);
     #[inline]
-    fn is_zero(self) -> bool {
+    fn is_zero(&self) -> bool {
         self.numer == T::ZERO
     }
 }
@@ -1271,7 +1271,7 @@ where
 {
     const ONE: Self = Self::from_int(T::ONE);
     #[inline]
-    fn is_one(self) -> bool {
+    fn is_one(&self) -> bool {
         self.to_int() == Some(T::ONE)
     }
 }

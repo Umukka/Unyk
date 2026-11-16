@@ -9,7 +9,7 @@ Add `unyk` with defaults disabled and enable its `derive` feature:
 
 ```toml
 [dependencies]
-unyk = { version = "0.1", default-features = false, features = ["derive"] }
+unyk = { version = "0.2", default-features = false, features = ["derive"] }
 ```
 
 ```rust

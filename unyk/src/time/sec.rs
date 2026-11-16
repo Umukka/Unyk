@@ -115,7 +115,7 @@ impl<T: Float> AdditiveIdentity for Seconds<T> {
     const ZERO: Self = Self(T::ZERO);
 
     #[inline]
-    fn is_zero(self) -> bool {
+    fn is_zero(&self) -> bool {
         self.0.is_zero()
     }
 }

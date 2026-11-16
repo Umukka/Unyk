@@ -301,8 +301,8 @@ impl<T: ZeroableInt, U: SubsecUnit> AdditiveIdentity for Compound<T, U> {
         subsecs: <U::Unsigned as AdditiveIdentity>::ZERO,
     };
     #[inline]
-    fn is_zero(self) -> bool {
-        self == Self::ZERO
+    fn is_zero(&self) -> bool {
+        *self == Self::ZERO
     }
 }
 impl<T: ZeroableInt, U: SubsecUnit> TimeUnit for Compound<T, U> {

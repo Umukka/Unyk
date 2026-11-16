@@ -355,14 +355,14 @@ impl<T: Float> Default for Complex<T> {
 impl<T: Float> AdditiveIdentity for Complex<T> {
     const ZERO: Self = Self::ZERO;
     #[inline]
-    fn is_zero(self) -> bool {
+    fn is_zero(&self) -> bool {
         self.re.is_zero() && self.im.is_zero()
     }
 }
 impl<T: Float> MultiplicativeIdentity for Complex<T> {
     const ONE: Self = Self::ONE;
     #[inline]
-    fn is_one(self) -> bool {
+    fn is_one(&self) -> bool {
         self.re.is_one() && self.im.is_zero()
     }
 }

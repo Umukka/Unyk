@@ -62,7 +62,7 @@ impl<T: TimeUnit> AdditiveIdentity for Instant<T> {
     const ZERO: Self = Self(T::ZERO);
 
     #[inline]
-    fn is_zero(self) -> bool {
+    fn is_zero(&self) -> bool {
         self.0.is_zero()
     }
 }

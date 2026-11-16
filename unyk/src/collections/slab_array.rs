@@ -156,6 +156,26 @@ impl<T> SlabArray<T> {
         SlabArray { slabs: Vec::new() }
     }
 
+    /// Creates a slab array containing only `first`.
+    pub fn with_first(first: T) -> Self {
+        // Reserve before allocating the slab so publishing its pointer cannot
+        // allocate or unwind while the raw allocation is temporarily unowned.
+        let mut slabs = Vec::with_capacity(1);
+        let layout = Layout::array::<T>(1).expect("slab allocation layout overflows");
+        let ptr = if layout.size() == 0 {
+            NonNull::dangling()
+        } else {
+            // SAFETY: the nonzero layout is valid for one T.
+            let raw = unsafe { alloc(layout) }.cast::<T>();
+            NonNull::new(raw).unwrap_or_else(|| handle_alloc_error(layout))
+        };
+        // SAFETY: this allocation has one slot, which is not initialized yet.
+        unsafe { ptr.as_ptr().write(first) };
+        // Capacity was reserved above, and pushing NonNull cannot panic.
+        slabs.push(ptr);
+        Self { slabs }
+    }
+
     /// Splits a one-based global index into a zero-based slab and offset.
     ///
     /// # Panics

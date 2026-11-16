@@ -61,7 +61,7 @@ impl<T: TimeUnit> AdditiveIdentity for Duration<T> {
     const ZERO: Self = Self(T::ZERO);
 
     #[inline]
-    fn is_zero(self) -> bool {
+    fn is_zero(&self) -> bool {
         self.0.is_zero()
     }
 }

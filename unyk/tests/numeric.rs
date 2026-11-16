@@ -1,5 +1,41 @@
 //! Representation boundaries, exact rational arithmetic, and multiword products.
 use unyk::num::{Float, Wide};
+
+#[test]
+fn identity_queries_borrow_non_copy_values() {
+    use unyk::num::{AdditiveIdentity, MultiplicativeIdentity};
+
+    struct Components([u8; 2]);
+
+    impl AdditiveIdentity for Components {
+        const ZERO: Self = Self([0, 0]);
+        fn is_zero(&self) -> bool {
+            self.0 == Self::ZERO.0
+        }
+    }
+    impl MultiplicativeIdentity for Components {
+        const ONE: Self = Self([1, 1]);
+        fn is_one(&self) -> bool {
+            self.0 == Self::ONE.0
+        }
+    }
+
+    for (value, zero, one) in [
+        (Components::ZERO, true, false),
+        (Components::ONE, false, true),
+        (Components([2, 3]), false, false),
+    ] {
+        assert_eq!(value.is_zero(), zero);
+        assert_eq!(value.is_one(), one);
+        assert_eq!(AdditiveIdentity::is_zero(&value), zero);
+        assert_eq!(MultiplicativeIdentity::is_one(&value), one);
+        // The non-Copy value remains owned by the caller after every query.
+        let Components(parts) = value;
+        assert_eq!(parts == [0, 0], zero);
+        assert_eq!(parts == [1, 1], one);
+    }
+}
+
 #[test]
 fn float_representation_constants_and_rounding_are_consistent() {
     fn check<F: Float>() {

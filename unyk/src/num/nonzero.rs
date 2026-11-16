@@ -89,7 +89,7 @@ impl From<NonZero<$signed>> for core::num::NonZero<$signed> {#[inline] fn from(v
 impl From<NonZero<$signed>> for $signed {#[inline] fn from(value:NonZero<$signed>)->Self {value.get()}}
 impl TryFrom<$signed> for NonZero<$signed> {type Error=ZeroError;#[inline] fn try_from(value:$signed)->Result<Self,ZeroError>{value.make_nonzero().ok_or(ZeroError)}}
 impl fmt::Display for NonZero<$signed> {fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result{fmt::Display::fmt(&self.get(),f)}}
-impl MultiplicativeIdentity for NonZero<$signed> {const ONE:Self=Self(unsafe{core::num::NonZero::<$signed>::new_unchecked(1)});#[inline] fn is_one(self)->bool{self.get()==1}}
+impl MultiplicativeIdentity for NonZero<$signed> {const ONE:Self=Self(unsafe{core::num::NonZero::<$signed>::new_unchecked(1)});#[inline] fn is_one(&self)->bool{self.get()==1}}
 impl NonZeroInt for NonZero<$signed> {type Inner=$signed;}
 impl Int for NonZero<$signed> {type Unsigned=NonZero<$unsigned>; const BITS:u32=<$signed>::BITS; const MIN:Self=Self(core::num::NonZero::<$signed>::MIN);const MAX:Self=Self(core::num::NonZero::<$signed>::MAX);}
 impl Add<Self> for NonZero<$signed> {type Output=Self;#[inline] fn add(self,rhs:Self)->Self{Self::require(self.get()+rhs.get())}}
@@ -330,7 +330,7 @@ impl From<NonZero<$unsigned>> for core::num::NonZero<$unsigned> {#[inline] fn fr
 impl From<NonZero<$unsigned>> for $unsigned {#[inline] fn from(value:NonZero<$unsigned>)->Self {value.get()}}
 impl TryFrom<$unsigned> for NonZero<$unsigned> {type Error=ZeroError;#[inline] fn try_from(value:$unsigned)->Result<Self,ZeroError>{value.make_nonzero().ok_or(ZeroError)}}
 impl fmt::Display for NonZero<$unsigned> {fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result{fmt::Display::fmt(&self.get(),f)}}
-impl MultiplicativeIdentity for NonZero<$unsigned> {const ONE:Self=Self(unsafe{core::num::NonZero::<$unsigned>::new_unchecked(1)});#[inline] fn is_one(self)->bool{self.get()==1}}
+impl MultiplicativeIdentity for NonZero<$unsigned> {const ONE:Self=Self(unsafe{core::num::NonZero::<$unsigned>::new_unchecked(1)});#[inline] fn is_one(&self)->bool{self.get()==1}}
 impl NonZeroInt for NonZero<$unsigned> {type Inner=$unsigned;}
 impl Int for NonZero<$unsigned> {type Unsigned=NonZero<$unsigned>; const BITS:u32=<$unsigned>::BITS; const MIN:Self=Self(core::num::NonZero::<$unsigned>::MIN);const MAX:Self=Self(core::num::NonZero::<$unsigned>::MAX);}
 impl Add<Self> for NonZero<$unsigned> {type Output=Self;#[inline] fn add(self,rhs:Self)->Self{Self::require(self.get()+rhs.get())}}

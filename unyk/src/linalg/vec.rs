@@ -331,8 +331,8 @@ where
     const ZERO: Self = Self([T::ZERO; N]);
 
     #[inline]
-    fn is_zero(self) -> bool {
-        self == Self::ZERO
+    fn is_zero(&self) -> bool {
+        *self == Self::ZERO
     }
 }
 
@@ -1156,7 +1156,7 @@ impl<T: Copy + PartialEq + MultiplicativeIdentity, const N: usize> Multiplicativ
 {
     const ONE: Self = Self([T::ONE; N]);
     #[inline]
-    fn is_one(self) -> bool {
+    fn is_one(&self) -> bool {
         self.0.iter().all(|x| x.is_one())
     }
 }

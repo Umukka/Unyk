@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0
+
+### `unyk`
+
+- **Breaking:** Change `AdditiveIdentity::is_zero` and
+  `MultiplicativeIdentity::is_one` to take `&self` instead of `self`, allowing
+  identity queries on non-`Copy` types without consuming them. Update custom
+  implementations to borrow the receiver and pass references in fully qualified
+  calls.
+- Add `SlabArray::with_first` to create a singleton slab array by moving in a
+  value, without requiring `Clone`.
+
+### `unyk-derive`
+
+- Bump the workspace version to 0.2.0; no macro behavior changes.
+
 ## 0.1.1
 
 ### `unyk`

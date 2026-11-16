@@ -8,8 +8,8 @@ pub trait AdditiveIdentity {
     /// The additive identity.
     const ZERO: Self;
 
-    /// Returns whether this value is the additive identity.
-    fn is_zero(self) -> bool;
+    /// Returns whether this value is the additive identity without consuming it.
+    fn is_zero(&self) -> bool;
 }
 
 /// A type with a multiplicative identity and a one test.
@@ -17,8 +17,8 @@ pub trait MultiplicativeIdentity: Sized {
     /// The multiplicative identity.
     const ONE: Self;
 
-    /// Returns whether this value is the multiplicative identity.
-    fn is_one(self) -> bool;
+    /// Returns whether this value is the multiplicative identity without consuming it.
+    fn is_one(&self) -> bool;
 }
 
 /// Provides zero and one constants and predicates for primitive scalar representations.
@@ -29,8 +29,8 @@ macro_rules! impl_identities {
                 const ZERO: Self = $zero;
 
                 #[inline]
-                fn is_zero(self) -> bool {
-                    self == Self::ZERO
+                fn is_zero(&self) -> bool {
+                    *self == Self::ZERO
                 }
             }
 
@@ -38,8 +38,8 @@ macro_rules! impl_identities {
                 const ONE: Self = $one;
 
                 #[inline]
-                fn is_one(self) -> bool {
-                    self == Self::ONE
+                fn is_one(&self) -> bool {
+                    *self == Self::ONE
                 }
             }
         )+
