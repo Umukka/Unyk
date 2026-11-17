@@ -18,12 +18,15 @@ std = ["alloc", "serde?/std"]
 
 serde = ["dep:serde"]
 
-collections = ["bitset", "rolling-buffer", "fixed-vec", "slab-array", "slab-pool"]
+collections = ["bitset", "rolling-buffer", "fixed-vec", "slab-array", "slab-pool", "slab-vec", "small-vec", "raw-vec"]
 bitset = []
 rolling-buffer = []
 fixed-vec = []
 slab-array = ["alloc"]
 slab-pool = ["alloc"]
+slab-vec = ["slab-array"]
+small-vec = ["raw-vec"]
+raw-vec = ["alloc"]
 
 hash = ["fnv1a64"]
 fnv1a64 = []

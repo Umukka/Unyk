@@ -1,7 +1,8 @@
 # Unyk
 
 Unyk is a Rust utility library focused on numeric operations and types, fixed-size
-linear algebra, collections, and time representations. Its base APIs support
+linear algebra, collections (including inline small vectors and stable-growth
+slab vectors), and time representations. Its base APIs support
 `no_std`; allocation and standard-library integrations are opt-in.
 The minimum supported Rust version is 1.95.
 

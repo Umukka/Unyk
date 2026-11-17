@@ -360,7 +360,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "unyk"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "criterion",
  "half",
@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "unyk-derive"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "proc-macro2",
  "quote",

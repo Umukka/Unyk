@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.1
+
+### `unyk`
+
+- Add `SmallVec<T, N>` with inline storage, heap spill, shrinking back inline,
+  fallible reservation, and an internal lengthless `RawVec` allocation backend.
+- Add one-based `SlabVec<T>` backed by `SlabArray<MaybeUninit<T>>`, preserving
+  element addresses on growth and exposing initialized slab slices.
+- Add checked, strict, and unchecked access to multiple distinct mutable
+  elements, borrowing and owning iterators, range draining, and vector operations.
+- Add shared and mutable slab iterators to `SlabArray`.
+
+### `unyk-derive`
+
+- No crate-specific changes in this release.
+
 ## 0.2.0
 
 ### `unyk`

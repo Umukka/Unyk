@@ -27,7 +27,7 @@ assert_eq!(&*lengths, &[5.0]);
 | `linalg` | Fixed-size vectors, matrices, and quaternions |
 | `approx` | Selectable scalar approximation backends |
 | `time` | Floating seconds, integer ticks, durations, and instants |
-| `collections` | Bitsets, fixed vectors, rolling buffers, slab arrays, and slab pools |
+| `collections` | Bitsets, fixed and small vectors, rolling buffers, slab arrays, slab vectors, and slab pools |
 | `hash` | FNV-1a hashing |
 | `ptr` | Borrowed base-pointer utilities |
 | `mem` | Uninitialized output buffers |
@@ -58,7 +58,11 @@ backends are available with no default features.
 - `std` enables standard-library support and implies `alloc`.
 - `alloc` enables allocation-backed functionality.
 - `collections` enables `bitset`, `fixed-vec`, `rolling-buffer`, `slab-array`,
-  and `slab-pool`; the slab features also enable `alloc`.
+  `slab-pool`, `slab-vec`, `small-vec`, and the internal `raw-vec` backend;
+  heap-backed collections also enable `alloc`.
+- `slab-vec` enables a one-based growable vector with stable element addresses on growth.
+- `small-vec` enables a zero-based contiguous vector with inline storage and heap spill.
+  It implies `raw-vec`, the internal allocation backend; both require `alloc`.
 - `bitset` enables fixed-capacity bitsets. `BitSetU8` represents a subset of all
   256 `u8` values in 32 bytes.
 - `hash` enables `fnv1a64`.
@@ -69,6 +73,52 @@ backends are available with no default features.
 - `mem` enables `output-buffer`.
 - `serde` enables serialization integrations.
 - `half` adds support for `half::f16` and `half::bf16`.
+
+## Growable vectors
+
+`SmallVec<T, N>` stores up to `N` values inline, spills when needed, and moves
+back inline on `shrink_to_fit` when the values fit. It dereferences to an
+initialized contiguous slice. Its element indices and range boundaries are
+zero-based, matching `Vec`.
+
+`SlabVec<T>` uses `SlabArray<MaybeUninit<T>>`. Element indices are **one-based**:
+valid elements are `1..=len()`, insertion at `len() + 1` appends, and
+`split_off(at)` splits before the one-based index `at`. Slab indices remain
+zero-based. `slabs()` and `slabs_mut()` expose only initialized elements and
+omit wholly spare slabs; the final initialized slab can be partial.
+`get_slab` returns an empty slice for an allocated but wholly spare slab.
+Reserving capacity or appending preserves existing element addresses.
+Insertion, removal, compaction, and sorting can move values between slots.
+`shrink_to_fit` releases wholly spare trailing slabs without moving live values.
+
+Both vectors provide `get_many_mut`, returning `Option<[&mut T; K]>` for
+valid, distinct indices, a panicking `get_many_mut_strict`, and an unsafe
+`get_many_mut_unchecked`. The ordinary borrowing rules still apply during growth.
+
+```rust
+use unyk::collections::{SmallVec, SlabVec};
+
+let mut small = SmallVec::<String, 2>::new();
+small.push("inline".into());
+assert!(!small.is_spilled());
+small.extend(["second".into(), "heap".into()]);
+assert!(small.is_spilled());
+
+let mut slab = SlabVec::from_fn(4, |index| index * 10);
+let [first, fourth] = slab.get_many_mut([1, 4]).unwrap();
+*first += 1;
+*fourth += 1;
+assert_eq!(slab[1], 11);
+assert_eq!(slab.slabs().map(|part| part.len()).collect::<Vec<_>>(), [1, 2, 1]);
+```
+
+Both `drain` methods compact their source immediately and move removed values
+into separate storage owned by the returned iterator. Dropping that iterator
+drops any unconsumed removed values. Slab-vector drain ranges use one-based
+boundaries (`drain(2..=4)` removes elements 2, 3, and 4); `drain(..)` removes all.
+`SlabVec::sort_by` uses temporary index storage and preserves the original order
+if its comparator panics. `RawVec` remains an internal lengthless allocator;
+it never destroys elements. Custom allocators are not currently supported.
 
 ## Complex numbers
 

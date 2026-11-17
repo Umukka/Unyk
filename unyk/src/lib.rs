@@ -11,7 +11,10 @@ extern crate alloc;
     feature = "rolling-buffer",
     feature = "fixed-vec",
     feature = "slab-array",
-    feature = "slab-pool"
+    feature = "slab-pool",
+    feature = "slab-vec",
+    feature = "small-vec",
+    feature = "raw-vec"
 ))]
 pub mod collections;
 

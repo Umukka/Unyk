@@ -150,6 +150,31 @@ unsafe impl<T: Send> Send for SlabArray<T> {}
 unsafe impl<T: Sync> Sync for SlabArray<T> {}
 
 impl<T> SlabArray<T> {
+    /// Iterates over complete allocated slabs in index order.
+    pub fn slabs(&self) -> impl DoubleEndedIterator<Item = &[T]> + ExactSizeIterator {
+        self.slabs.iter().enumerate().map(|(index, pointer)| {
+            // SAFETY: every stored pointer owns a complete initialized slab.
+            unsafe { core::slice::from_raw_parts(pointer.as_ptr(), Self::slab_len(index as u8)) }
+        })
+    }
+
+    /// Iterates over disjoint mutable slabs in index order.
+    pub fn slabs_mut(&mut self) -> SlabArraySlabsMut<'_, T> {
+        SlabArraySlabsMut {
+            inner: self.slabs.iter_mut().enumerate(),
+        }
+    }
+
+    #[cfg(feature = "slab-vec")]
+    pub(crate) fn truncate_slabs(&mut self, count: u8) {
+        while self.slabs.len() > count as usize {
+            let index = self.slabs.len() - 1;
+            let pointer = self.slabs.pop().unwrap();
+            // SAFETY: the popped slab transfers its complete allocation ownership.
+            unsafe { drop_slab(index, pointer) };
+        }
+    }
+
     /// Creates an empty slab array.
     #[inline]
     pub fn new() -> Self {
@@ -471,3 +496,40 @@ impl<T> IndexMut<usize> for SlabArray<T> {
         self.get_mut_strict(index)
     }
 }
+
+/// Iterator over disjoint mutable allocations owned by a slab array.
+pub struct SlabArraySlabsMut<'a, T> {
+    inner: core::iter::Enumerate<core::slice::IterMut<'a, NonNull<T>>>,
+}
+impl<'a, T> Iterator for SlabArraySlabsMut<'a, T> {
+    type Item = &'a mut [T];
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner.next().map(|(index, pointer)| {
+            // SAFETY: every allocation is fully initialized and visited exactly once.
+            unsafe {
+                core::slice::from_raw_parts_mut(
+                    pointer.as_ptr(),
+                    SlabArray::<T>::slab_len(index as u8),
+                )
+            }
+        })
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
+}
+impl<T> DoubleEndedIterator for SlabArraySlabsMut<'_, T> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.inner.next_back().map(|(index, pointer)| {
+            // SAFETY: the double-ended iterator never visits an allocation twice.
+            unsafe {
+                core::slice::from_raw_parts_mut(
+                    pointer.as_ptr(),
+                    SlabArray::<T>::slab_len(index as u8),
+                )
+            }
+        })
+    }
+}
+impl<T> ExactSizeIterator for SlabArraySlabsMut<'_, T> {}
+impl<T> core::iter::FusedIterator for SlabArraySlabsMut<'_, T> {}
