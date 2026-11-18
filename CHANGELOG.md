@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.1
+
+### `unyk`
+
+- **Breaking:** Make `SlabPool::take` safe and return `Option<T>`; make `release`
+  safe and return `bool`. Invalid or vacant handles leave the pool unchanged.
+- Add `take_strict` / `release_strict` for panicking removal and
+  `take_unchecked` / `release_unchecked` for the previous unsafe removal behavior.
+- All removal variants update occupancy and free lists before invoking destructors.
+
+### `unyk-derive`
+
+- Bump the workspace version to 0.3.1; no macro behavior changes.
+
 ## 0.3.0
 
 ### `unyk`

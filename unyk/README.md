@@ -104,7 +104,14 @@ its old handle a new value, so occupancy does not prove a handle's identity.
 
 Unsafe `acquire_uninit` immediately reserves an occupied slot. Initialize it
 through `get_unchecked_ptr` before value access, iteration, or pool destruction.
-`take` and `release` retain their unsafe contracts.
+Since 0.3.1, `take(handle)` safely returns `Option<T>`, and `release(handle)`
+safely returns whether a value was removed and dropped. Invalid or vacant
+handles leave the pool unchanged. `take_strict` and `release_strict` panic for
+those handles; `take_unchecked` and `release_unchecked` retain the former unsafe
+removal contracts. All variants free the slot before running its destructor.
+When migrating from 0.3.0, handle the new return values or use the strict methods
+to require a live handle. This is a breaking signature change in 0.3.1 under
+the project's pre-1.0 compatibility policy.
 
 ```rust
 use unyk::collections::{BitSet, FixedBitSet, SlabPool};

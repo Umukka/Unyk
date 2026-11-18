@@ -14,8 +14,7 @@ fn bitmap_access_and_iteration_match_an_independent_live_handle_map() {
             assert_eq!(live.insert(handle, step), None);
         } else {
             let handle = *live.keys().nth(seed as usize % live.len()).unwrap();
-            // SAFETY: live tracks every successful acquisition and removes each slot once.
-            assert_eq!(unsafe { pool.take(handle) }, live.remove(&handle).unwrap());
+            assert_eq!(pool.take(handle), live.remove(&handle));
             assert_eq!(pool.get(handle), None);
         }
         assert_eq!(pool.len(), live.len());
@@ -40,8 +39,7 @@ fn mutable_iteration_holds_disjoint_references_across_both_ends_and_holes() {
             let mut pool = SlabPool::new();
             let handles: Vec<_> = (0..length).map(|value| pool.acquire(value)).collect();
             for &handle in handles.iter().step_by(3) {
-                // SAFETY: these distinct handles are occupied and released once.
-                unsafe { pool.release(handle) };
+                assert!(pool.release(handle));
             }
             let expected: Vec<_> = pool
                 .iter()
@@ -98,8 +96,7 @@ fn access_variants_check_occupancy_and_coordinates() {
     assert_eq!(pool.get(handle), Some(&25));
     assert!(pool.get_from_parts(255, usize::MAX).is_none());
     assert!(pool.get_mut_from_parts(slab, usize::MAX).is_none());
-    // SAFETY: handle is still occupied and is released once.
-    unsafe { pool.release(handle) };
+    assert!(pool.release(handle));
     assert!(pool.get(handle).is_none());
     assert!(pool.get_from_parts(slab, offset).is_none());
     assert!(std::panic::catch_unwind(|| pool[handle]).is_err());
@@ -146,8 +143,7 @@ fn release_clears_occupancy_before_a_destructor_panics() {
     let survivor = pool.acquire(Bomb(count.clone(), false));
     assert!(
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // SAFETY: handle is occupied; release frees it before running the destructor.
-            unsafe { pool.release(handle) };
+            assert!(pool.release(handle));
         }))
         .is_err()
     );
@@ -158,4 +154,83 @@ fn release_clears_occupancy_before_a_destructor_panics() {
     assert_eq!(pool.acquire(Bomb(count.clone(), false)), handle);
     drop(pool);
     assert_eq!(count.get(), 3);
+}
+
+#[test]
+fn checked_removal_rejects_invalid_handles_without_changing_live_entries() {
+    let mut pool = SlabPool::new();
+    let handle = pool.acquire(String::from("kept"));
+    for invalid in [0, handle + 1, usize::MAX] {
+        assert_eq!(pool.take(invalid), None);
+        assert!(!pool.release(invalid));
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool[handle], "kept");
+    }
+    assert_eq!(pool.take(handle).as_deref(), Some("kept"));
+    assert_eq!(pool.take(handle), None);
+    assert!(!pool.release(handle));
+    assert!(pool.is_empty());
+    assert_eq!(pool.acquire(String::from("reused")), handle);
+    assert!(pool.release(handle));
+    assert!(!pool.release(handle));
+    assert!(pool.is_empty());
+}
+
+#[test]
+fn strict_and_unchecked_removal_preserve_ownership_and_reuse_slots() {
+    let mut pool = SlabPool::new();
+    let handle = pool.acquire(String::from("strict"));
+    assert_eq!(pool.take_strict(handle), "strict");
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pool.take_strict(handle)))
+            .is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pool.release_strict(0))).is_err()
+    );
+    assert!(pool.is_empty());
+    let handle = pool.acquire(String::from("drop"));
+    pool.release_strict(handle);
+    let handle = pool.acquire(String::from("unchecked"));
+    // SAFETY: handle is an initialized occupied slot, removed exactly once.
+    assert_eq!(unsafe { pool.take_unchecked(handle) }, "unchecked");
+    let handle = pool.acquire(String::from("unchecked drop"));
+    // SAFETY: handle has been acquired again and has not been released.
+    unsafe { pool.release_unchecked(handle) };
+    assert!(pool.is_empty());
+    assert_eq!(pool.iter().len(), 0);
+}
+
+#[test]
+fn every_removal_policy_frees_slots_before_panicking_destructors() {
+    use std::{cell::Cell, rc::Rc};
+    struct Bomb(Rc<Cell<usize>>, bool);
+    impl Drop for Bomb {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            assert!(!self.1, "injected drop failure");
+        }
+    }
+    for policy in 0..3 {
+        let count = Rc::new(Cell::new(0));
+        let mut pool = SlabPool::new();
+        let handle = pool.acquire(Bomb(count.clone(), true));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            match policy {
+                0 => {
+                    pool.release(handle);
+                }
+                1 => pool.release_strict(handle),
+                // SAFETY: handle is an initialized occupied slot.
+                _ => unsafe { pool.release_unchecked(handle) },
+            }
+        }));
+        assert!(result.is_err());
+        assert_eq!(count.get(), 1);
+        assert!(!pool.is_occupied(handle));
+        assert_eq!(pool.len(), 0);
+        assert_eq!(pool.acquire(Bomb(count.clone(), false)), handle);
+        drop(pool);
+        assert_eq!(count.get(), 2);
+    }
 }

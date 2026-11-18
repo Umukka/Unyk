@@ -601,37 +601,69 @@ impl<T> SlabPool<T> {
         Self::encode_index(slab, offset)
     }
 
-    /// Moves the value at `idx` out of the pool and frees its slot.
-    ///
-    /// The freed slot is reused by the next insertion into its slab. The slot
-    /// must be occupied and must not be released twice; neither is checked, and
-    /// violating this corrupts the free list. Panics if `idx` is `0` or out of
-    /// range.
+    /// Removes a live value and frees its slot, returning None for invalid or vacant handles.
+    /// Reused handles refer to their current value; generations are not tracked.
+    #[inline]
+    pub fn take(&mut self, idx: usize) -> Option<T> {
+        if !self.is_occupied(idx) {
+            return None;
+        }
+        // SAFETY: membership establishes an initialized occupied slot.
+        Some(unsafe { self.take_unchecked(idx) })
+    }
+
+    /// Removes and drops a live value, returning false for invalid or vacant handles.
+    /// The slot is freed before destruction, keeping the pool consistent if Drop panics.
+    #[inline]
+    pub fn release(&mut self, idx: usize) -> bool {
+        match self.take(idx) {
+            Some(value) => {
+                drop(value);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Removes a live value, panicking if the handle is invalid or vacant.
+    #[inline]
+    pub fn take_strict(&mut self, idx: usize) -> T {
+        self.take(idx)
+            .expect("SlabPool handle is invalid or vacant")
+    }
+
+    /// Removes and drops a live value, panicking if the handle is invalid or vacant.
+    /// The slot is freed before invoking the value's destructor.
+    #[inline]
+    pub fn release_strict(&mut self, idx: usize) {
+        drop(self.take_strict(idx));
+    }
+
+    /// Removes a value without checking bounds or occupancy.
     ///
     /// # Safety
-    /// `idx` must identify an initialized, occupied slot in this pool. It must
-    /// not have been taken or released since its most recent acquisition.
+    /// idx must identify an initialized occupied slot in this pool, with no
+    /// previous take or release since its most recent acquisition.
     #[inline]
-    pub unsafe fn take(&mut self, idx: usize) -> T {
+    pub unsafe fn take_unchecked(&mut self, idx: usize) -> T {
         let (slab, offset) = Self::decode_index(idx);
-        // Move the value out first; the slot then holds stale bits that
-        // `free_slot` overwrites with a free-list link.
+        // SAFETY: the caller guarantees a live initialized slot. Move ownership
+        // out before overwriting its storage with a free-list link.
         let value = unsafe { self.get_unchecked_ptr(idx).read() };
         unsafe { self.free_slot(slab, offset) };
         value
     }
 
-    /// Drops the value at `idx` and frees its slot.
-    ///
-    /// Same requirements as [`Self::take`]. The slot is freed before the value
-    /// is dropped, so the pool stays consistent even if `T::drop` panics.
+    /// Removes and drops a value without checking bounds or occupancy.
+    /// The slot is freed before invoking its destructor.
     ///
     /// # Safety
-    /// `idx` must identify an initialized, occupied slot in this pool, with no
+    /// idx must identify an initialized occupied slot in this pool, with no
     /// previous take or release since its most recent acquisition.
     #[inline]
-    pub unsafe fn release(&mut self, idx: usize) {
-        drop(unsafe { self.take(idx) });
+    pub unsafe fn release_unchecked(&mut self, idx: usize) {
+        // SAFETY: the caller establishes the requirements of take_unchecked.
+        drop(unsafe { self.take_unchecked(idx) });
     }
 }
 
@@ -695,7 +727,7 @@ mod tests {
             let slot = pool.slots_mut(slab).as_mut_ptr().add(offset);
             ptr::addr_of_mut!((*slot).value).cast::<u64>().write(123);
             assert_eq!(*pool.get(index).unwrap(), 123);
-            assert_eq!(pool.take(index), 123);
+            assert_eq!(pool.take(index), Some(123));
         }
         assert!(!pool.is_occupied(index));
         assert_eq!(pool.acquire(456), index);
@@ -705,8 +737,7 @@ mod tests {
         let mut pool = SlabPool::<usize>::new();
         let handles = (0..64).map(|value| pool.acquire(value)).collect::<Vec<_>>();
         for (value, index) in handles.iter().copied().enumerate().step_by(2) {
-            // SAFETY: every slot was acquired, remains occupied, and is taken once.
-            assert_eq!(unsafe { pool.take(index) }, value);
+            assert_eq!(pool.take(index), Some(value));
         }
         for (value, index) in handles.iter().copied().enumerate() {
             assert_eq!(pool.is_occupied(index), value % 2 == 1);
