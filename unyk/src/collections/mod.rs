@@ -2,8 +2,10 @@
 
 #[cfg(feature = "bitset")]
 mod bitset;
+#[cfg(all(feature = "bitset", feature = "alloc"))]
+pub use bitset::BitSet;
 #[cfg(feature = "bitset")]
-pub use bitset::{BitSet, BitSetU8};
+pub use bitset::{BitIter, BitSetU8, BitSlice, BitSliceMut, FixedBitSet, FixedBitSetU8};
 #[cfg(feature = "fixed-vec")]
 mod fixed_vec;
 #[cfg(feature = "raw-vec")]
@@ -28,7 +30,7 @@ pub use rolling_buffer::RollingBuffer;
 #[cfg(feature = "slab-array")]
 pub use slab_array::{SlabArray, SlabArraySlabsMut};
 #[cfg(feature = "slab-pool")]
-pub use slab_pool::SlabPool;
+pub use slab_pool::{SlabPool, SlabPoolIter, SlabPoolIterMut};
 #[cfg(feature = "slab-vec")]
 pub use slab_vec::{SlabVec, SlabVecDrain, SlabVecIntoIter, SlabVecIter, SlabVecIterMut};
 #[cfg(feature = "small-vec")]

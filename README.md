@@ -15,7 +15,7 @@ The library has no default features. Enable only the capabilities you need:
 
 ```toml
 [dependencies]
-unyk = { version = "0.2", default-features = false, features = ["math", "collections"] }
+unyk = { version = "0.3", default-features = false, features = ["math", "collections"] }
 ```
 
 ## Stability

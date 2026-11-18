@@ -10,7 +10,7 @@
 //!
 //! ```text
 //! +-------------+--------------------------------------+
-//! | SlabHeader  | Slot<T> * 2^i  (padded to alignment) |
+//! | SlabHeader | occupancy bytes | aligned Slot<T> * 2^i |
 //! +-------------+--------------------------------------+
 //! ```
 //!
@@ -32,10 +32,13 @@
 //!   at least one free slot; `SlabHeader::next_free` links to the next such
 //!   slab. The last slab in the list points at itself. Full slabs are not in
 //!   the list.
+//!
+//! An embedded occupancy bitmap records allocated slots independently of the free
+//! lists, allowing constant-time checks and allocation-free traversal.
 
+use super::bitset::{BitIter, BitSlice, BitSliceMut};
 use alloc::{
     alloc::{alloc, dealloc, handle_alloc_error},
-    vec,
     vec::Vec,
 };
 use core::{
@@ -49,7 +52,7 @@ use core::{
 ///
 /// Values are never moved once inserted. Handles are plain indices; the pool
 /// does not detect stale handles, so using a handle after its slot was
-/// released is a logic error (see the safety notes on [`SlabPool::get`]).
+/// released may refer to a newly inserted value if that slot was reused.
 ///
 /// The pool is `Send` when `T: Send` and `Sync` when `T: Sync`. Changes to
 /// allocations, free lists, and stored values require an exclusive borrow.
@@ -73,6 +76,8 @@ pub struct SlabPool<T> {
     slabs: Vec<NonNull<Slab<T>>>,
     /// Head of the list of slabs that still have free slots, if any.
     free_head: Option<u8>,
+    /// Number of allocated slots (including unsafe, not-yet-initialized reservations).
+    length: usize,
 }
 
 // SAFETY: the pool uniquely owns its allocations and live T values. Ownership
@@ -106,6 +111,7 @@ impl SlabHeader {
 /// Slab allocation: a header followed (at the offset computed by
 /// [`SlabPool::slab_layout`]) by the slots. The slots are not a real field
 /// because their count depends on the slab index.
+#[repr(C)]
 struct Slab<T> {
     /// Slab metadata placed at the beginning of the raw allocation.
     header: MaybeUninit<SlabHeader>,
@@ -133,6 +139,7 @@ impl<T> SlabPool<T> {
         Self {
             slabs: Vec::new(),
             free_head: None,
+            length: 0,
         }
     }
 
@@ -191,7 +198,7 @@ impl<T> SlabPool<T> {
     /// # Panics
     /// Panics if `slab_idx` is out of range.
     fn slots(&self, slab_idx: u8) -> &[Slot<T>] {
-        let (_, offset, length) = Self::slab_layout(slab_idx);
+        let (_, _, offset, length) = Self::slab_layout(slab_idx);
         unsafe {
             let ptr = self.slabs[slab_idx as usize]
                 .cast::<u8>()
@@ -206,7 +213,7 @@ impl<T> SlabPool<T> {
     /// # Panics
     /// Panics if `slab_idx` is out of range.
     fn slots_mut(&mut self, slab_idx: u8) -> &mut [Slot<T>] {
-        let (_, offset, length) = Self::slab_layout(slab_idx);
+        let (_, _, offset, length) = Self::slab_layout(slab_idx);
         unsafe {
             let ptr = self.slabs[slab_idx as usize]
                 .cast::<u8>()
@@ -244,6 +251,8 @@ impl<T> SlabPool<T> {
         } else {
             unsafe { self.slab_header_mut(slab_idx) }.free_head = candidate;
         }
+        self.bitmap_mut(slab_idx).insert(offset);
+        self.length += 1;
         (slab_idx, offset)
     }
 
@@ -256,6 +265,8 @@ impl<T> SlabPool<T> {
     /// occupied with its value already moved out or dropped (otherwise the same
     /// slot would end up in the free list twice).
     unsafe fn free_slot(&mut self, slab: u8, offset: usize) {
+        self.bitmap_mut(slab).remove(offset);
+        self.length -= 1;
         let old_head = unsafe { self.slab_header(slab) }.free_head;
         if old_head == SlabHeader::FULL {
             // The slab becomes the new head of the free-slab list. This slot
@@ -280,16 +291,49 @@ impl<T> SlabPool<T> {
         1usize << idx
     }
 
-    /// Computes the allocation layout of slab `idx`.
-    ///
-    /// Returns `(layout, slots_offset, slot_count)` where `slots_offset` is the
-    /// byte offset of the first slot from the slab base pointer.
-    fn slab_layout(idx: u8) -> (Layout, usize, usize) {
-        let slab_layout = Layout::new::<Slab<T>>();
-        let slot_count = Self::slab_len(idx);
-        let slots_layout = Layout::array::<Slot<T>>(slot_count).unwrap();
-        let (layout, offset) = slab_layout.extend(slots_layout).unwrap();
-        (layout.pad_to_align(), offset, slot_count)
+    /// Returns layout, bitmap byte offset, slot byte offset, and slot count.
+    fn slab_layout(idx: u8) -> (Layout, usize, usize, usize) {
+        let slot_count = 1usize
+            .checked_shl(idx as u32)
+            .expect("slab capacity overflow");
+        let (layout, bitmap_offset) = Layout::new::<Slab<T>>()
+            .extend(Layout::array::<u8>(slot_count.div_ceil(8)).unwrap())
+            .unwrap();
+        let (layout, slots_offset) = layout
+            .extend(Layout::array::<Slot<T>>(slot_count).unwrap())
+            .unwrap();
+        (
+            layout.pad_to_align(),
+            bitmap_offset,
+            slots_offset,
+            slot_count,
+        )
+    }
+
+    /// Borrows only the occupancy region of an existing slab.
+    fn bitmap(&self, slab: u8) -> BitSlice<'_> {
+        let (_, offset, _, length) = Self::slab_layout(slab);
+        // SAFETY: the allocation contains this initialized, nonoverlapping byte region.
+        let bytes = unsafe {
+            core::slice::from_raw_parts(
+                self.slabs[slab as usize].cast::<u8>().as_ptr().add(offset),
+                length.div_ceil(8),
+            )
+        };
+        BitSlice::new(bytes, length)
+    }
+
+    /// Exclusively borrows only the occupancy bytes, without borrowing live slots.
+    fn bitmap_mut(&mut self, slab: u8) -> BitSliceMut<'_> {
+        let (_, offset, _, length) = Self::slab_layout(slab);
+        // SAFETY: self is exclusively borrowed and the bitmap region is initialized.
+        let bytes = unsafe {
+            core::slice::from_raw_parts_mut(
+                self.slabs[slab as usize].cast::<u8>().as_ptr().add(offset),
+                length.div_ceil(8),
+            )
+        };
+        BitSliceMut::new(bytes, length)
     }
 
     /// Allocates the next slab (index = current slab count), threads all of its
@@ -298,7 +342,8 @@ impl<T> SlabPool<T> {
     /// Only called when no slab has free space. Returns the new slab's index.
     fn allocate_slab(&mut self) -> u8 {
         let idx = self.slab_count();
-        let (layout, slots_offset, length) = Self::slab_layout(idx);
+        let (layout, bitmap_offset, slots_offset, length) = Self::slab_layout(idx);
+        self.slabs.reserve(1);
         let base_ptr =
             NonNull::new(unsafe { alloc(layout) }).unwrap_or_else(|| handle_alloc_error(layout));
         unsafe {
@@ -308,6 +353,11 @@ impl<T> SlabPool<T> {
                     next_free: self.free_head.unwrap_or(idx),
                     free_head: 0,
                 }));
+            // All slots start vacant; zero padding bits as well.
+            base_ptr
+                .add(bitmap_offset)
+                .as_ptr()
+                .write_bytes(0, length.div_ceil(8));
             // Slot `i` links to `i + 1`; the last slot links to itself.
             let slots_ptr = base_ptr.add(slots_offset).cast::<Slot<T>>();
             for offset in 0..(length - 1) {
@@ -342,108 +392,183 @@ impl<T> SlabPool<T> {
         (1usize << slab) + offset
     }
 
-    /// Returns whether the slot at pool index `idx` currently holds a value.
-    ///
-    /// Indices that are out of range (including `0`) are reported as not
-    /// occupied. See [`Self::is_occupied_from_parts`] for the cost.
-    #[inline]
+    /// Number of occupied slots.
+    pub const fn len(&self) -> usize {
+        self.length
+    }
+
+    /// Whether there are no occupied slots.
+    pub const fn is_empty(&self) -> bool {
+        self.length == 0
+    }
+
+    /// Tests occupancy in constant time; zero and out-of-range handles return false.
     pub fn is_occupied(&self, idx: usize) -> bool {
+        if idx == 0 {
+            return false;
+        }
         let (slab, offset) = Self::decode_index(idx);
         self.is_occupied_from_parts(slab, offset)
     }
 
-    /// Returns whether slot `offset` of slab `slab` currently holds a value.
-    ///
-    /// Positions outside the pool are reported as not occupied.
-    ///
-    /// Occupancy is not stored per slot (an occupied slot holds arbitrary
-    /// `T` bits), so this walks the slab's free list: **O(free slots in the
-    /// slab)**. It is meant for diagnostics, assertions and tests; no other
-    /// method of the pool calls it.
+    /// Tests occupancy at zero-based slab and slot coordinates in constant time.
     pub fn is_occupied_from_parts(&self, slab: u8, offset: usize) -> bool {
-        if slab as usize >= self.slabs.len() || offset >= Self::slab_len(slab) {
-            return false;
-        }
-
-        let mut current = unsafe { self.slab_header(slab) }.free_head;
-        if current == SlabHeader::FULL {
-            return true;
-        }
-
-        let slots = self.slots(slab);
-        loop {
-            if current == offset {
-                return false;
-            }
-            // Free slots always hold a valid link in `next_free`.
-            let next = unsafe { slots[current].next_free };
-            if next == current {
-                // Reached the tail without meeting `offset`.
-                return true;
-            }
-            current = next;
-        }
+        (slab as usize) < self.slabs.len()
+            && offset < Self::slab_len(slab)
+            && self.bitmap(slab).contains(offset)
     }
 
-    /// Returns a reference to the value stored at `(slab, offset)`.
-    ///
-    /// Panics if `slab` or `offset` is out of range. The slot is *not*
-    /// checked for occupancy; see [`Self::get`].
-    #[inline]
-    /// # Safety
-    /// The requested slot must be occupied by a fully initialized `T` that has
-    /// not been released. All references must respect the lifetime and shared or
-    /// exclusive borrowing of the pool.
-    pub unsafe fn get_from_parts(&self, slab: u8, offset: usize) -> &T {
-        unsafe {
-            ptr::addr_of!(self.slots(slab)[offset])
-                .cast::<T>()
-                .as_ref_unchecked()
+    /// Returns a live value, or None for vacant, zero, or out-of-range handles.
+    pub fn get(&self, idx: usize) -> Option<&T> {
+        if !self.is_occupied(idx) {
+            return None;
         }
+        // SAFETY: bitmap membership establishes an initialized live value.
+        Some(unsafe { self.get_unchecked(idx) })
     }
 
-    /// Mutable counterpart of [`Self::get_from_parts`].
-    #[inline]
-    /// # Safety
-    /// The requested slot must be occupied by a fully initialized `T` that has
-    /// not been released. All references must respect the lifetime and shared or
-    /// exclusive borrowing of the pool.
-    pub unsafe fn get_mut_from_parts(&mut self, slab: u8, offset: usize) -> &mut T {
-        unsafe {
-            ptr::addr_of_mut!(self.slots_mut(slab)[offset])
-                .cast::<T>()
-                .as_mut_unchecked()
+    /// Mutably borrows a live value, or None for invalid or vacant handles.
+    pub fn get_mut(&mut self, idx: usize) -> Option<&mut T> {
+        if !self.is_occupied(idx) {
+            return None;
         }
+        // SAFETY: membership was checked and self is exclusively borrowed.
+        Some(unsafe { self.get_unchecked_mut(idx) })
     }
 
-    /// Returns a reference to the value at pool index `idx`.
+    /// Returns a live value or panics if the handle is invalid or vacant.
+    pub fn get_strict(&self, idx: usize) -> &T {
+        self.get(idx).expect("SlabPool handle is invalid or vacant")
+    }
+
+    /// Mutably borrows a live value or panics for invalid or vacant handles.
+    pub fn get_mut_strict(&mut self, idx: usize) -> &mut T {
+        self.get_mut(idx)
+            .expect("SlabPool handle is invalid or vacant")
+    }
+
+    /// Checks zero-based slab and slot coordinates before borrowing a value.
+    pub fn get_from_parts(&self, slab: u8, offset: usize) -> Option<&T> {
+        if !self.is_occupied_from_parts(slab, offset) {
+            return None;
+        }
+        // SAFETY: membership establishes valid initialized coordinates.
+        Some(unsafe { self.get_from_parts_unchecked(slab, offset) })
+    }
+
+    /// Checks zero-based slab and slot coordinates before mutably borrowing a value.
+    pub fn get_mut_from_parts(&mut self, slab: u8, offset: usize) -> Option<&mut T> {
+        if !self.is_occupied_from_parts(slab, offset) {
+            return None;
+        }
+        // SAFETY: membership was checked and access is exclusive.
+        Some(unsafe { self.get_mut_from_parts_unchecked(slab, offset) })
+    }
+
+    /// Borrows by coordinates, panicking for invalid or vacant slots.
+    pub fn get_from_parts_strict(&self, slab: u8, offset: usize) -> &T {
+        self.get_from_parts(slab, offset)
+            .expect("SlabPool slot is invalid or vacant")
+    }
+
+    /// Mutably borrows by coordinates, panicking for invalid or vacant slots.
+    pub fn get_mut_from_parts_strict(&mut self, slab: u8, offset: usize) -> &mut T {
+        self.get_mut_from_parts(slab, offset)
+            .expect("SlabPool slot is invalid or vacant")
+    }
+
+    /// Borrows a live value without checking the handle.
     ///
-    /// Panics if `idx` is `0` or points outside the allocated slabs.
-    ///
-    /// The slot must be occupied. This is not verified (that would cost a
-    /// free-list walk, see [`Self::is_occupied`]); reading a released slot
-    /// yields a bogus `&T`, which is undefined behavior.
-    #[inline]
     /// # Safety
-    /// The requested slot must be occupied by a fully initialized `T` that has
-    /// not been released. All references must respect the lifetime and shared or
-    /// exclusive borrowing of the pool.
-    pub unsafe fn get(&self, idx: usize) -> &T {
+    /// idx must identify an initialized occupied slot, and normal aliasing rules apply.
+    pub unsafe fn get_unchecked(&self, idx: usize) -> &T {
         let (slab, offset) = Self::decode_index(idx);
-        unsafe { self.get_from_parts(slab, offset) }
+        // SAFETY: the caller guarantees valid live coordinates.
+        unsafe { self.get_from_parts_unchecked(slab, offset) }
     }
 
-    /// Returns a mutable reference to the value at pool index `idx`.
+    /// Mutably borrows a live value without checking the handle.
     ///
-    /// Same requirements and panics as [`Self::get`].
-    #[inline]
     /// # Safety
-    /// The requested slot must be occupied by a fully initialized `T` that has
-    /// not been released. All references must respect the lifetime and shared or
-    /// exclusive borrowing of the pool.
-    pub unsafe fn get_mut(&mut self, idx: usize) -> &mut T {
+    /// idx must identify an initialized occupied slot, and access must be exclusive.
+    pub unsafe fn get_unchecked_mut(&mut self, idx: usize) -> &mut T {
+        // SAFETY: the caller establishes an initialized, exclusively borrowed slot.
+        unsafe { &mut *self.get_unchecked_ptr(idx) }
+    }
+
+    /// Borrows by zero-based coordinates without checking bounds or occupancy.
+    ///
+    /// # Safety
+    /// The slab and offset must identify an initialized occupied slot.
+    pub unsafe fn get_from_parts_unchecked(&self, slab: u8, offset: usize) -> &T {
+        let (_, _, start, _) = Self::slab_layout(slab);
+        // SAFETY: derive directly from the allocation base, retaining full provenance.
+        unsafe {
+            &*self
+                .slabs
+                .get_unchecked(slab as usize)
+                .cast::<u8>()
+                .as_ptr()
+                .add(start)
+                .cast::<Slot<T>>()
+                .add(offset)
+                .cast::<T>()
+        }
+    }
+
+    /// Mutably borrows by coordinates without checking bounds or occupancy.
+    ///
+    /// # Safety
+    /// The coordinates must identify an initialized occupied slot; access is exclusive.
+    pub unsafe fn get_mut_from_parts_unchecked(&mut self, slab: u8, offset: usize) -> &mut T {
+        // SAFETY: the caller establishes valid live coordinates.
+        unsafe { self.get_unchecked_mut(Self::encode_index(slab, offset)) }
+    }
+
+    /// Returns a raw pointer for initializing an unsafe reservation, without forming a reference to T.
+    ///
+    /// # Safety
+    /// idx must identify an occupied slot, possibly an uninitialized reservation.
+    /// Reads require initialization, and
+    /// accesses through the pointer must obey the pool's borrowing and lifetime rules.
+    pub unsafe fn get_unchecked_ptr(&mut self, idx: usize) -> *mut T {
         let (slab, offset) = Self::decode_index(idx);
-        unsafe { self.get_mut_from_parts(slab, offset) }
+        let (_, _, start, _) = Self::slab_layout(slab);
+        // SAFETY: the caller guarantees the slab and slot exist.
+        unsafe {
+            self.slabs
+                .get_unchecked(slab as usize)
+                .cast::<u8>()
+                .as_ptr()
+                .add(start)
+                .cast::<Slot<T>>()
+                .add(offset)
+                .cast::<T>()
+        }
+    }
+
+    /// Iterates over (handle, value) pairs in ascending handle order, skipping vacancies.
+    pub fn iter(&self) -> SlabPoolIter<'_, T> {
+        SlabPoolIter {
+            inner: self.occupied_slots(),
+        }
+    }
+
+    /// Iterates over disjoint mutable live values and their handles, without allocating.
+    pub fn iter_mut(&mut self) -> SlabPoolIterMut<'_, T> {
+        SlabPoolIterMut {
+            inner: self.occupied_slots(),
+            _borrow: PhantomData,
+        }
+    }
+
+    fn occupied_slots(&self) -> OccupiedSlots<'_, T> {
+        OccupiedSlots {
+            slabs: self.slabs.iter().enumerate(),
+            front: None,
+            back: None,
+            remaining: self.length,
+        }
     }
 
     /// Stores `value` in a free slot and returns its pool index.
@@ -466,7 +591,9 @@ impl<T> SlabPool<T> {
     /// # Safety
     /// The caller must fully initialize the slot (e.g. by writing through a
     /// raw pointer) before calling anything that reads it: [`Self::get`],
-    /// [`Self::take`], [`Self::release`], or dropping the pool.
+    /// [`Self::take`], [`Self::release`], iteration, indexing, or dropping the pool.
+    /// The bitmap marks the slot occupied immediately. Initialize via
+    /// [`Self::get_unchecked_ptr`] before using any safe value access.
     #[must_use]
     #[inline]
     pub unsafe fn acquire_uninit(&mut self) -> usize {
@@ -489,7 +616,7 @@ impl<T> SlabPool<T> {
         let (slab, offset) = Self::decode_index(idx);
         // Move the value out first; the slot then holds stale bits that
         // `free_slot` overwrites with a free-list link.
-        let value = unsafe { ptr::read(self.get_from_parts(slab, offset)) };
+        let value = unsafe { self.get_unchecked_ptr(idx).read() };
         unsafe { self.free_slot(slab, offset) };
         value
     }
@@ -509,44 +636,40 @@ impl<T> SlabPool<T> {
 }
 
 impl<T> Drop for SlabPool<T> {
-    /// Drops every live value and frees all slabs.
-    ///
-    /// Live slots are found by walking each slab's free list once, so the whole
-    /// operation is linear in the total capacity (and skipped entirely when `T`
-    /// has no drop glue). If a `T::drop` panics, the remaining values and slabs
-    /// are leaked rather than risking a double panic.
+    /// Drops live values by scanning the bitmap, without scratch allocations.
+    /// If a destructor panics, remaining values and slab allocations are leaked.
     fn drop(&mut self) {
-        let needs_drop = mem::needs_drop::<T>();
-
         for i in 0..self.slabs.len() {
-            let slab = i as u8;
-            let (layout, _, length) = Self::slab_layout(slab);
-
-            if needs_drop {
-                // Mark every free slot, then drop whatever is left.
-                let mut is_free = vec![false; length];
-                let mut current = unsafe { self.slab_header(slab) }.free_head;
-                if current != SlabHeader::FULL {
-                    loop {
-                        is_free[current] = true;
-                        let next = unsafe { self.slots(slab)[current].next_free };
-                        if next == current {
-                            break;
-                        }
-                        current = next;
-                    }
-                }
-
-                for (offset, free) in is_free.iter().enumerate() {
-                    if !free {
-                        unsafe { ptr::drop_in_place(self.get_mut_from_parts(slab, offset)) };
-                    }
+            let (layout, _, slots_offset, _) = Self::slab_layout(i as u8);
+            let base = self.slabs[i].cast::<u8>().as_ptr();
+            if mem::needs_drop::<T>() {
+                for offset in self.bitmap(i as u8).iter() {
+                    // SAFETY: bitmap members are initialized occupied slots; each is visited once.
+                    unsafe {
+                        ptr::drop_in_place(
+                            base.add(slots_offset)
+                                .cast::<Slot<T>>()
+                                .add(offset)
+                                .cast::<T>(),
+                        )
+                    };
                 }
             }
-
-            // SAFETY: allocated in `allocate_slab` with exactly this layout.
-            unsafe { dealloc(self.slabs[i].as_ptr().cast::<u8>(), layout) };
+            // SAFETY: this is the original allocation layout, including its bitmap.
+            unsafe { dealloc(base, layout) };
         }
+    }
+}
+
+impl<T> core::ops::Index<usize> for SlabPool<T> {
+    type Output = T;
+    fn index(&self, index: usize) -> &T {
+        self.get_strict(index)
+    }
+}
+impl<T> core::ops::IndexMut<usize> for SlabPool<T> {
+    fn index_mut(&mut self, index: usize) -> &mut T {
+        self.get_mut_strict(index)
     }
 }
 
@@ -571,7 +694,7 @@ mod tests {
         unsafe {
             let slot = pool.slots_mut(slab).as_mut_ptr().add(offset);
             ptr::addr_of_mut!((*slot).value).cast::<u64>().write(123);
-            assert_eq!(*pool.get(index), 123);
+            assert_eq!(*pool.get(index).unwrap(), 123);
             assert_eq!(pool.take(index), 123);
         }
         assert!(!pool.is_occupied(index));
@@ -593,5 +716,156 @@ mod tests {
             assert!(handles.iter().step_by(2).any(|old| *old == index));
         }
         assert!(handles.iter().all(|index| pool.is_occupied(*index)));
+    }
+}
+
+struct SlabCursor<'a, T> {
+    bits: BitIter<'a>,
+    slots: *mut Slot<T>,
+    base: usize,
+}
+impl<'a, T> SlabCursor<'a, T> {
+    /// The allocation must remain live and its occupancy unchanged for 'a.
+    unsafe fn new(index: usize, pointer: NonNull<Slab<T>>) -> Self {
+        let (_, bitmap_offset, slots_offset, length) = SlabPool::<T>::slab_layout(index as u8);
+        let base = pointer.cast::<u8>().as_ptr();
+        // SAFETY: the caller keeps the slab borrowed; bitmap bytes are initialized
+        // and disjoint from all payloads that mutable iteration may expose.
+        let bytes =
+            unsafe { core::slice::from_raw_parts(base.add(bitmap_offset), length.div_ceil(8)) };
+        Self {
+            bits: BitSlice::new(bytes, length).iter(),
+            slots: unsafe { base.add(slots_offset).cast() },
+            base: 1usize << index,
+        }
+    }
+    fn next(&mut self) -> Option<(usize, *mut T)> {
+        let offset = self.bits.next()?;
+        // SAFETY: set bits select distinct live slots within this allocation.
+        Some((self.base + offset, unsafe { self.slots.add(offset).cast() }))
+    }
+    fn next_back(&mut self) -> Option<(usize, *mut T)> {
+        let offset = self.bits.next_back()?;
+        // SAFETY: the double-ended bitmap iterator never repeats a bit.
+        Some((self.base + offset, unsafe { self.slots.add(offset).cast() }))
+    }
+}
+
+struct OccupiedSlots<'a, T> {
+    slabs: core::iter::Enumerate<core::slice::Iter<'a, NonNull<Slab<T>>>>,
+    front: Option<SlabCursor<'a, T>>,
+    back: Option<SlabCursor<'a, T>>,
+    remaining: usize,
+}
+impl<T> Iterator for OccupiedSlots<'_, T> {
+    type Item = (usize, *mut T);
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(value) = self.front.as_mut().and_then(SlabCursor::next) {
+                self.remaining -= 1;
+                return Some(value);
+            }
+            if let Some((index, &pointer)) = self.slabs.next() {
+                // SAFETY: the outer iterator borrows the pool for its full lifetime.
+                self.front = Some(unsafe { SlabCursor::new(index, pointer) });
+            } else {
+                let value = self.back.as_mut()?.next()?;
+                self.remaining -= 1;
+                return Some(value);
+            }
+        }
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.remaining, Some(self.remaining))
+    }
+}
+impl<T> DoubleEndedIterator for OccupiedSlots<'_, T> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(value) = self.back.as_mut().and_then(SlabCursor::next_back) {
+                self.remaining -= 1;
+                return Some(value);
+            }
+            if let Some((index, &pointer)) = self.slabs.next_back() {
+                // SAFETY: each slab is handed to one cursor, with stable metadata.
+                self.back = Some(unsafe { SlabCursor::new(index, pointer) });
+            } else {
+                let value = self.front.as_mut()?.next_back()?;
+                self.remaining -= 1;
+                return Some(value);
+            }
+        }
+    }
+}
+impl<T> ExactSizeIterator for OccupiedSlots<'_, T> {}
+impl<T> core::iter::FusedIterator for OccupiedSlots<'_, T> {}
+
+/// Allocation-free shared iterator over live pool entries in handle order.
+pub struct SlabPoolIter<'a, T> {
+    inner: OccupiedSlots<'a, T>,
+}
+impl<'a, T> Iterator for SlabPoolIter<'a, T> {
+    type Item = (usize, &'a T);
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner.next().map(|(index, pointer)| {
+            // SAFETY: occupied slots contain initialized values, held by the shared pool borrow.
+            (index, unsafe { &*pointer })
+        })
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
+}
+impl<T> DoubleEndedIterator for SlabPoolIter<'_, T> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.inner.next_back().map(|(index, pointer)| {
+            // SAFETY: the pool remains shared-borrowed and the slot is occupied.
+            (index, unsafe { &*pointer })
+        })
+    }
+}
+impl<T> ExactSizeIterator for SlabPoolIter<'_, T> {}
+impl<T> core::iter::FusedIterator for SlabPoolIter<'_, T> {}
+
+/// Allocation-free iterator over disjoint live mutable pool entries.
+pub struct SlabPoolIterMut<'a, T> {
+    inner: OccupiedSlots<'a, T>,
+    _borrow: PhantomData<&'a mut T>,
+}
+impl<'a, T> Iterator for SlabPoolIterMut<'a, T> {
+    type Item = (usize, &'a mut T);
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner.next().map(|(index, pointer)| {
+            // SAFETY: the exclusive pool borrow lasts for 'a. Cursors visit each
+            // occupied slot once, without reborrowing payloads previously yielded.
+            (index, unsafe { &mut *pointer })
+        })
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
+}
+impl<T> DoubleEndedIterator for SlabPoolIterMut<'_, T> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.inner.next_back().map(|(index, pointer)| {
+            // SAFETY: front/back traversal never yields the same live slot twice.
+            (index, unsafe { &mut *pointer })
+        })
+    }
+}
+impl<T> ExactSizeIterator for SlabPoolIterMut<'_, T> {}
+impl<T> core::iter::FusedIterator for SlabPoolIterMut<'_, T> {}
+impl<'a, T> IntoIterator for &'a SlabPool<T> {
+    type Item = (usize, &'a T);
+    type IntoIter = SlabPoolIter<'a, T>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+impl<'a, T> IntoIterator for &'a mut SlabPool<T> {
+    type Item = (usize, &'a mut T);
+    type IntoIter = SlabPoolIterMut<'a, T>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
     }
 }

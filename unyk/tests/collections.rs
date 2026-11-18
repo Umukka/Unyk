@@ -247,7 +247,7 @@ fn pool_reuses_released_slots_without_moving_live_values_or_double_dropping() {
         handles.push(pool.acquire(Tracked(drops.clone())));
     }
     // SAFETY: the first acquired slot remains occupied until the pool is dropped.
-    let first = unsafe { pool.get(handles[0]) } as *const Tracked;
+    let first = pool.get_strict(handles[0]) as *const Tracked;
     let removed = handles[10];
     // SAFETY: removed was acquired, is occupied, and has no outstanding references.
     let taken = unsafe { pool.take(removed) };
@@ -256,7 +256,7 @@ fn pool_reuses_released_slots_without_moving_live_values_or_double_dropping() {
     drop(taken);
     let reused = pool.acquire(Tracked(drops.clone()));
     assert_eq!(reused, removed);
-    assert_eq!(unsafe { pool.get(handles[0]) } as *const Tracked, first);
+    assert_eq!(pool.get_strict(handles[0]) as *const Tracked, first);
     for handle in handles {
         let (s, o) = SlabPool::<Tracked>::decode_index(handle);
         assert_eq!(SlabPool::<Tracked>::encode_index(s, o), handle);
@@ -277,7 +277,7 @@ fn pool_allocations_respect_alignment_and_support_zero_sized_values() {
         .collect::<Vec<_>>();
     for (i, handle) in handles.iter().copied().enumerate() {
         // SAFETY: each handle denotes a live initialized slot; the reference ends before release.
-        let value = unsafe { pool.get(handle) };
+        let value = pool.get_strict(handle);
         assert_eq!(value as *const Aligned as usize % 256, 0);
         assert_eq!(value.0, i as u64);
     }

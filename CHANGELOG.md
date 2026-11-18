@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0
+
+### `unyk`
+
+- **Breaking:** Rename inline `BitSet<N>` to `FixedBitSet<N>`. Keep `BitSetU8`
+  as an inline alias and add the explicit `FixedBitSetU8` spelling.
+- Add heap-backed growable `BitSet` (with `bitset` and `alloc`) and borrowed
+  `BitSlice` / `BitSliceMut` views with padding-aware double-ended iteration.
+- Add an occupancy bitmap inside each `SlabPool` allocation, constant-time
+  occupancy checks, `len`, and `is_empty`. Destruction no longer needs scratch
+  allocations. The `slab-pool` feature now also enables `bitset`.
+- **Breaking:** Replace the old unsafe pool getters with checked safe getters
+  returning `Option`, strict getters, and explicitly named unchecked getters.
+  Add strict indexing and raw-pointer access for initializing unsafe reservations.
+- Add allocation-free shared and mutable pool iteration over `(handle, value)`
+  pairs, in handle order, with exact-size and double-ended iterators.
+- Make `SlabPool::is_occupied(0)` return false, matching its documented behavior.
+
+### `unyk-derive`
+
+- Bump the workspace version to 0.3.0; no macro behavior changes.
+
 ## 0.2.1
 
 ### `unyk`

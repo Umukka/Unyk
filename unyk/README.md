@@ -7,7 +7,7 @@ The minimum supported Rust version is 1.95.
 
 ```toml
 [dependencies]
-unyk = { version = "0.2", default-features = false, features = ["math", "collections"] }
+unyk = { version = "0.3", default-features = false, features = ["math", "collections"] }
 ```
 
 ```rust
@@ -63,8 +63,10 @@ backends are available with no default features.
 - `slab-vec` enables a one-based growable vector with stable element addresses on growth.
 - `small-vec` enables a zero-based contiguous vector with inline storage and heap spill.
   It implies `raw-vec`, the internal allocation backend; both require `alloc`.
-- `bitset` enables fixed-capacity bitsets. `BitSetU8` represents a subset of all
-  256 `u8` values in 32 bytes.
+- `bitset` enables `FixedBitSet<N>`, `BitSlice`, and `BitSliceMut` without allocation.
+  Adding `alloc` also enables the heap-backed growable `BitSet`.
+  `FixedBitSetU8` (also named `BitSetU8`) covers all 256 `u8` values in 32 bytes.
+- `slab-pool` implies `alloc` and `bitset` for the embedded occupancy bitmap.
 - `hash` enables `fnv1a64`.
 - `math` enables `vectors`, `matrices`, `quaternions`, and `rationals`.
 - `time` enables time representations.
@@ -73,6 +75,53 @@ backends are available with no default features.
 - `mem` enables `output-buffer`.
 - `serde` enables serialization integrations.
 - `half` adds support for `half::f16` and `half::bf16`.
+
+## Bitsets and pool access (0.3 migration)
+
+The previous inline `BitSet<N>` is now `FixedBitSet<N>`, where `N` still counts
+bytes. `BitSet` is a growable heap-backed set: `new()` starts empty,
+`with_capacity(bits)` creates an addressable bit range, and insertion grows it
+when needed. `len()` counts members; `capacity()` counts addressable bits.
+Dynamic set equality and hashing compare members, independently of capacity.
+`BitSlice` and `BitSliceMut` borrow existing bytes with an explicit bit capacity;
+they ignore padding when reading and preserve padding when writing.
+
+`SlabPool` stores its bitmap in each slab's existing allocation. Occupancy
+checks and checked access are constant-time. `get` and `get_mut` now return
+`Option`; `get_strict` and `get_mut_strict` panic on invalid or vacant handles.
+Indexing uses the strict behavior. Zero and out-of-range handles are invalid.
+Corresponding `*_from_parts*` methods accept zero-based slab and slot offsets.
+The former unsafe getters are replaced by explicitly named `get_unchecked`,
+`get_unchecked_mut`, `get_from_parts_unchecked`, and
+`get_mut_from_parts_unchecked`, each requiring a valid initialized live slot.
+
+`iter()`, `iter_mut()`, and borrowing `IntoIterator` implementations yield
+`(handle, value)` pairs in ascending handle order, skip vacancies, and support
+both ends with an exact remaining length. Mutable iteration can hold references
+to several distinct values simultaneously. Iteration and pool destruction do
+not allocate scratch storage. Handles have no generation: a reused slot gives
+its old handle a new value, so occupancy does not prove a handle's identity.
+
+Unsafe `acquire_uninit` immediately reserves an occupied slot. Initialize it
+through `get_unchecked_ptr` before value access, iteration, or pool destruction.
+`take` and `release` retain their unsafe contracts.
+
+```rust
+use unyk::collections::{BitSet, FixedBitSet, SlabPool};
+
+let mut inline = FixedBitSet::<2>::new();
+inline.insert(15);
+let mut heap = BitSet::new();
+heap.insert(1000);
+assert_eq!(heap.len(), 1);
+
+let mut pool = SlabPool::new();
+let handle = pool.acquire(10);
+assert_eq!(pool.get(handle), Some(&10));
+pool[handle] += 1;
+for (_, value) in &mut pool { *value *= 2; }
+assert_eq!(pool[handle], 22);
+```
 
 ## Growable vectors
 

@@ -23,7 +23,7 @@ bitset = []
 rolling-buffer = []
 fixed-vec = []
 slab-array = ["alloc"]
-slab-pool = ["alloc"]
+slab-pool = ["alloc", "bitset"]
 slab-vec = ["slab-array"]
 small-vec = ["raw-vec"]
 raw-vec = ["alloc"]
@@ -46,7 +46,7 @@ mem = ["output-buffer"]
 output-buffer = []
 
 [dependencies]
-unyk-derive = { path = "../unyk-derive", version = "0.2.0", optional = true }
+unyk-derive = { path = "../unyk-derive", version = "0.3.0", optional = true }
 serde = { version = "1", optional = true, default-features = false, features = ["derive"] }
 half = { version = "2", default-features = false, optional = true }
 
