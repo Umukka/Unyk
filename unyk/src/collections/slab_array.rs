@@ -165,6 +165,19 @@ impl<T> SlabArray<T> {
         }
     }
 
+    /// Removes and drops the last allocated slab, if one exists.
+    ///
+    /// The array's length is reduced by the size of that slab. Callers must
+    /// ensure that removing the slab is appropriate for their use of the array.
+    pub fn shrink(&mut self) {
+        let Some(pointer) = self.slabs.pop() else {
+            return;
+        };
+        let index = self.slabs.len();
+        // SAFETY: the popped pointer owns the complete final slab and its values.
+        unsafe { drop_slab(index, pointer) };
+    }
+
     #[cfg(feature = "slab-vec")]
     pub(crate) fn truncate_slabs(&mut self, count: u8) {
         while self.slabs.len() > count as usize {

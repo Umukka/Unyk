@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2
+
+### `unyk`
+
+- Add `SlabArray::shrink` to remove and drop the final allocated slab.
+
+### `unyk-derive`
+
+- Bump the workspace version to 0.3.2; no macro behavior changes.
+
 ## 0.3.1
 
 ### `unyk`
