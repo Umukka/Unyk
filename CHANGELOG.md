@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.3
+
+### `unyk`
+
+- Make `SlabArray::truncate_slabs` public to remove trailing slabs down to a
+  requested count, and document its behavior.
+
+### `unyk-derive`
+
+- Bump the workspace version to 0.3.3; no macro behavior changes.
+
 ## 0.3.2
 
 ### `unyk`

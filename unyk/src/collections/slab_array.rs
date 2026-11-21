@@ -178,13 +178,16 @@ impl<T> SlabArray<T> {
         unsafe { drop_slab(index, pointer) };
     }
 
-    #[cfg(feature = "slab-vec")]
-    pub(crate) fn truncate_slabs(&mut self, count: u8) {
+    /// Removes trailing slabs until at most `count` slabs remain.
+    ///
+    /// Each removed slab and all of its elements are dropped. If `count` is
+    /// greater than or equal to the current slab count, the array is unchanged.
+    ///
+    /// If an element's destructor panics, truncation stops during unwinding
+    /// after the slab currently being dropped has been removed.
+    pub fn truncate_slabs(&mut self, count: u8) {
         while self.slabs.len() > count as usize {
-            let index = self.slabs.len() - 1;
-            let pointer = self.slabs.pop().unwrap();
-            // SAFETY: the popped slab transfers its complete allocation ownership.
-            unsafe { drop_slab(index, pointer) };
+            self.shrink();
         }
     }
 
