@@ -27,7 +27,7 @@ assert_eq!(&*lengths, &[5.0]);
 | `linalg` | Fixed-size vectors, matrices, and quaternions |
 | `approx` | Selectable scalar approximation backends |
 | `time` | Floating seconds, integer ticks, durations, and instants |
-| `collections` | Bitsets, fixed and small vectors, rolling buffers, slab arrays, slab vectors, and slab pools |
+| `collections` | Bitsets, fixed and small vectors, rolling buffers, slab arrays, slab vectors, slab pools, and vector pools |
 | `hash` | FNV-1a hashing |
 | `ptr` | Borrowed base-pointer utilities |
 | `mem` | Uninitialized output buffers |
@@ -58,7 +58,7 @@ backends are available with no default features.
 - `std` enables standard-library support and implies `alloc`.
 - `alloc` enables allocation-backed functionality.
 - `collections` enables `bitset`, `fixed-vec`, `rolling-buffer`, `slab-array`,
-  `slab-pool`, `slab-vec`, `small-vec`, and the internal `raw-vec` backend;
+  `slab-pool`, `slab-vec`, `small-vec`, `vec-pool`, and the internal `raw-vec` backend;
   heap-backed collections also enable `alloc`.
 - `slab-vec` enables a one-based growable vector with stable element addresses on growth.
 - `small-vec` enables a zero-based contiguous vector with inline storage and heap spill.
@@ -67,6 +67,9 @@ backends are available with no default features.
   Adding `alloc` also enables the heap-backed growable `BitSet`.
   `FixedBitSetU8` (also named `BitSetU8`) covers all 256 `u8` values in 32 bytes.
 - `slab-pool` implies `alloc` and `bitset` for the embedded occupancy bitmap.
+- `vec-pool` enables `VecPool<T>` and implies `raw-vec` and `bitset`.
+  It reuses one-based handles after removal. Growth can move values in storage.
+  Insertion is amortized O(1). Removal and occupancy checks are O(1).
 - `hash` enables `fnv1a64`.
 - `math` enables `vectors`, `matrices`, `quaternions`, and `rationals`.
 - `time` enables time representations.

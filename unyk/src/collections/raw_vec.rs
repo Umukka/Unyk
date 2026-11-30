@@ -83,6 +83,7 @@ impl<T> RawVec<T> {
         self.resize(capacity)
     }
 
+    #[cfg(feature = "small-vec")]
     pub(crate) fn shrink_to(&mut self, capacity: usize) {
         if mem::size_of::<T>() != 0 && capacity < self.cap {
             self.resize(capacity).unwrap_or_else(|error| error.abort());

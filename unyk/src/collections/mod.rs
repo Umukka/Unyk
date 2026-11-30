@@ -35,6 +35,10 @@ pub use slab_pool::{SlabPool, SlabPoolIter, SlabPoolIterMut};
 pub use slab_vec::{SlabVec, SlabVecDrain, SlabVecIntoIter, SlabVecIter, SlabVecIterMut};
 #[cfg(feature = "small-vec")]
 pub use small_vec::{SmallVec, SmallVecDrain, SmallVecIntoIter};
+#[cfg(feature = "vec-pool")]
+mod vec_pool;
+#[cfg(feature = "vec-pool")]
+pub use vec_pool::VecPool;
 
 #[cfg(any(feature = "small-vec", feature = "slab-vec"))]
 fn vector_range(

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.4
+
+### `unyk`
+
+- Add `VecPool<T>`, a contiguous pool with reusable handles, an intrusive free
+  list, and bitmap occupancy checks. Enable it with `vec-pool` or `collections`.
+
+### `unyk-derive`
+
+- Bump the workspace version to 0.3.4.
+
 ## 0.3.3
 
 ### `unyk`

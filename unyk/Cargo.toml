@@ -18,7 +18,7 @@ std = ["alloc", "serde?/std"]
 
 serde = ["dep:serde"]
 
-collections = ["bitset", "rolling-buffer", "fixed-vec", "slab-array", "slab-pool", "slab-vec", "small-vec", "raw-vec"]
+collections = ["bitset", "rolling-buffer", "fixed-vec", "slab-array", "slab-pool", "slab-vec", "small-vec", "raw-vec", "vec-pool"]
 bitset = []
 rolling-buffer = []
 fixed-vec = []
@@ -27,6 +27,7 @@ slab-pool = ["alloc", "bitset"]
 slab-vec = ["slab-array"]
 small-vec = ["raw-vec"]
 raw-vec = ["alloc"]
+vec-pool = ["raw-vec", "bitset"]
 
 hash = ["fnv1a64"]
 fnv1a64 = []
@@ -46,7 +47,7 @@ mem = ["output-buffer"]
 output-buffer = []
 
 [dependencies]
-unyk-derive = { path = "../unyk-derive", version = "0.3.3", optional = true }
+unyk-derive = { path = "../unyk-derive", version = "0.3.4", optional = true }
 serde = { version = "1", optional = true, default-features = false, features = ["derive"] }
 half = { version = "2", default-features = false, optional = true }
 

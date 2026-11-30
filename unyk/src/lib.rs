@@ -12,6 +12,7 @@ extern crate alloc;
     feature = "fixed-vec",
     feature = "slab-array",
     feature = "slab-pool",
+    feature = "vec-pool",
     feature = "slab-vec",
     feature = "small-vec",
     feature = "raw-vec"
